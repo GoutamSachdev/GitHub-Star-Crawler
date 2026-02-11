@@ -16,7 +16,7 @@ class CrawlStarsService:
         
         # We need multiple queries to bypass the 1000 results limit of GitHub Search
         # We'll vary the creation date to get different buckets
-        start_date = datetime.date(2010, 1, 1)
+        start_date = datetime.date(2020, 1, 1)
         end_date = datetime.date.today()
         current_date_pointer = start_date
         
