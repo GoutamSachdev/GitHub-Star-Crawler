@@ -1,0 +1,68 @@
+name: GitHub Crawler Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  schedule:
+    - cron: '0 0 * * *' # Daily at midnight
+  workflow_dispatch:
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+
+    - name: Install uv
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+    - name: Install dependencies
+      run: uv sync
+
+    - name: setup-postgres
+      env:
+        DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      run: uv run python src/main.py setup-db
+
+    - name: crawl-stars
+      env:
+        DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: uv run python src/main.py crawl --limit 100000
+
+    - name: Export Database Result
+      env:
+        DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      run: |
+        # Export as CSV for artifact
+        sudo apt-get install -y postgresql-client
+        psql $DATABASE_URL -c "COPY (SELECT r.name_with_owner, s.star_count, s.captured_at FROM repositories r JOIN star_snapshots s ON r.node_id = s.repository_node_id) TO STDOUT WITH CSV HEADER" > result.csv
+
+    - name: Upload Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: github-stars-data
+        path: result.csv
